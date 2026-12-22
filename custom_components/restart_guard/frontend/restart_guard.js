@@ -48,7 +48,7 @@
 
   const root = () => document.querySelector("home-assistant");
 
-  // NUEVO: detecta si la interfaz de Home Assistant está en español
+  // detects whether the Home Assistant interface is in Spanish
   const isEs = () => {
     const hass = root() && root().hass;
     const lang = (hass && hass.locale && hass.locale.language) || navigator.language || "en";
@@ -109,7 +109,7 @@
       error: attrs.error || null,
       // runs in progress right now: a restart cuts them off mid-way
       running: attrs.running || [],
-      // NUEVO: franja horaria de bloqueo configurada en opciones
+      // blocking time slot configured in options
       blocked: attrs.blocked === true,
       blockWindow: attrs.block_window || "",
       dueSoon:
@@ -616,7 +616,7 @@
           : `Wait — next run ${relative(info.mins)}`;
       }
 
-      // new: info restricted time window
+      // restricted time window notice
       const blockLine = info.blocked
         ? `<span class="rg-line">${
             es
