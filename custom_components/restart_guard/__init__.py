@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import datetime as dt
+import functools
 import hashlib
 import logging
 from pathlib import Path
@@ -15,13 +17,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
+from .calc import in_window, parse_clock
 from .const import (
+    CONF_BLOCK_WINDOWS,
     CONF_OPEN_ON_TAP,
     CONF_TAP_ANSWERED,
+    DEFAULT_BLOCK_WINDOWS,
     DISPLAY_OPTIONS,
     DOMAIN,
     FRONTEND_FILE,
     FRONTEND_URL,
+    OVERRIDE_UNTIL_KEY,
+    SERVICE_ALLOW_OVERRIDE,
     SERVICE_SET_OPEN_ON_TAP,
     SIGNAL_OPTIONS,
     STARTED_AT,
@@ -91,12 +98,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     url = await hass.async_add_executor_job(_module_url, hass)
     _add_module_url(hass, url)
     _register_services(hass, entry)
+    _async_install_service_guard(hass, entry)
     # the snapshot the next option change is diffed against
     hass.data[f"{DOMAIN}_options_{entry.entry_id}"] = dict(entry.options)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
-
 
 @callback
 def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -129,6 +136,20 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         SERVICE_SET_OPEN_ON_TAP,
         _set,
         schema=vol.Schema({vol.Required("enabled"): cv.boolean}),
+    )
+
+    async def _allow_override(call: ServiceCall) -> None:
+        seconds = int(call.data.get("seconds", 15))
+        hass.data[OVERRIDE_UNTIL_KEY] = dt_util.now() + dt.timedelta(seconds=seconds)
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_ALLOW_OVERRIDE,
+        _allow_override,
+        schema=vol.Schema(
+            {vol.Optional("seconds", default=15): vol.All(int, vol.Range(min=5, max=60))}
+        ),
     )
 
 
@@ -252,3 +273,115 @@ def _frontend_call(name: str, hass: HomeAssistant, url: str) -> bool:
         _LOGGER.debug("frontend.%s unavailable", name, exc_info=True)
         return False
     return True
+
+def _active_block_window(entry: ConfigEntry, now: dt.datetime) -> str | None:
+    """Devuelve la franja horaria activa si estamos dentro de una."""
+    options = {**entry.data, **entry.options}
+    raw = str(options.get(CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS) or "").strip()
+    if not raw:
+        return None
+    for part in raw.replace(";", ",").split(","):
+        chunk = part.strip()
+        if "-" not in chunk:
+            continue
+        start_str, end_str = chunk.split("-", 1)
+        start = parse_clock(start_str.strip())
+        end = parse_clock(end_str.strip())
+        if start is not None and end is not None:
+            if in_window(now, (start, end)):
+                return f"{start.strftime('%H:%M')} - {end.strftime('%H:%M')}"
+    return None
+
+
+@callback
+def _async_install_service_guard(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Envuelve los handlers oficiales de reinicio/apagado en el backend."""
+    guard_flag = f"{DOMAIN}_service_guard_installed"
+    if hass.data.get(guard_flag):
+        return
+    hass.data[guard_flag] = True
+
+    def _wrap_service(domain: str, service: str, check_button: bool = False) -> None:
+        services_map = getattr(hass.services, "_services", {})
+        svc_obj = services_map.get(domain, {}).get(service)
+        if svc_obj is None or getattr(svc_obj.job.target, "__rg_wrapped__", False):
+            return
+
+        orig_job = svc_obj.job
+        orig_schema = svc_obj.schema
+        orig_supports_response = getattr(svc_obj, "supports_response", None)
+
+        async def _guarded_handler(call: ServiceCall):
+            should_check = True
+            if check_button:
+                entities: list[str] = []
+                val = call.data.get("entity_id")
+                if isinstance(val, str):
+                    entities.append(val)
+                elif isinstance(val, list):
+                    entities.extend(str(v) for v in val)
+                should_check = any(
+                    e.lower()
+                    in (
+                        "button.homeassistant_restart",
+                        "button.home_assistant_restart",
+                        "button.host_reboot",
+                        "button.host_shutdown",
+                    )
+                    for e in entities
+                )
+
+            if should_check:
+                now = dt_util.now()
+                window = _active_block_window(entry, now)
+                override_until = hass.data.get(OVERRIDE_UNTIL_KEY)
+                allowed = override_until is not None and now <= override_until
+
+                if window and not allowed:
+                    is_es = str(getattr(hass.config, "language", "en") or "en").lower().startswith("es")
+                    title = (
+                        "⚠️ Reinicio bloqueado por horario"
+                        if is_es
+                        else "⚠️ Restart blocked by schedule"
+                    )
+                    message = (
+                        f"Se ha bloqueado la ejecución de `{domain}.{service}` porque "
+                        f"está activa la franja horaria restringida **{window}**."
+                        if is_es
+                        else f"Execution of `{domain}.{service}` was blocked because "
+                        f"the restricted time window **{window}** is currently active."
+                    )
+                    hass.async_create_task(
+                        hass.services.async_call(
+                            "persistent_notification",
+                            "create",
+                            {
+                                "title": title,
+                                "message": message,
+                                "notification_id": f"{DOMAIN}_blocked_{domain}_{service}",
+                            },
+                        )
+                    )
+                    return None
+
+            return await hass.async_run_hass_job(orig_job, call)
+
+        _guarded_handler.__rg_wrapped__ = True  # type: ignore[attr-defined]
+        kwargs = {}
+        if orig_supports_response is not None:
+            kwargs["supports_response"] = orig_supports_response
+        hass.services.async_register(
+            domain, service, _guarded_handler, schema=orig_schema, **kwargs
+        )
+        
+    @callback
+    def _apply_all(_event=None) -> None:
+        _wrap_service("homeassistant", "restart")
+        _wrap_service("homeassistant", "stop")
+        _wrap_service("hassio", "host_reboot")
+        _wrap_service("hassio", "host_shutdown")
+        _wrap_service("button", "press", check_button=True)
+
+    _apply_all()
+    if hass.state is not CoreState.running:
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _apply_all)

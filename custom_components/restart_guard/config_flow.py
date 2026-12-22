@@ -11,6 +11,7 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_BLOCK_WINDOWS,
     CONF_CHECK_CONDITIONS,
     CONF_LOOKAHEAD,
     CONF_MIN_INTERVAL,
@@ -19,6 +20,7 @@ from .const import (
     CONF_TAP_ANSWERED,
     CONF_TRACK_SCHEDULES,
     CONF_WARN_WINDOW,
+    DEFAULT_BLOCK_WINDOWS,
     DEFAULT_CHECK_CONDITIONS,
     DEFAULT_LOOKAHEAD,
     DEFAULT_MIN_INTERVAL,
@@ -64,9 +66,6 @@ def _schema(current: dict[str, Any]) -> vol.Schema:
                 CONF_WARN_WINDOW,
                 default=current.get(CONF_WARN_WINDOW, DEFAULT_WARN_WINDOW),
             ): _number(1, 60),
-            # up to a full day: calendar-driven automations turn over at
-            # sunset or candle lighting, which is routinely 12-20 hours out,
-            # and a four-hour ceiling could never reach them
             vol.Required(
                 CONF_LOOKAHEAD,
                 default=current.get(CONF_LOOKAHEAD, DEFAULT_LOOKAHEAD),
@@ -75,6 +74,16 @@ def _schema(current: dict[str, Any]) -> vol.Schema:
                 CONF_MIN_INTERVAL,
                 default=current.get(CONF_MIN_INTERVAL, DEFAULT_MIN_INTERVAL),
             ): _number(5, 720),
+            vol.Optional(
+                CONF_BLOCK_WINDOWS,
+                description={
+                    "suggested_value": current.get(
+                        CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS
+                    )
+                },
+            ): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+            ),
             vol.Required(
                 CONF_CHECK_CONDITIONS,
                 default=current.get(

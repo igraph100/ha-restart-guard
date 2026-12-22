@@ -48,6 +48,13 @@
 
   const root = () => document.querySelector("home-assistant");
 
+  // NUEVO: detecta si la interfaz de Home Assistant está en español
+  const isEs = () => {
+    const hass = root() && root().hass;
+    const lang = (hass && hass.locale && hass.locale.language) || navigator.language || "en";
+    return String(lang).toLowerCase().startsWith("es");
+  };
+
   // ---------------------------------------------------------------- data
   function guardState() {
     const hass = root() && root().hass;
@@ -102,6 +109,9 @@
       error: attrs.error || null,
       // runs in progress right now: a restart cuts them off mid-way
       running: attrs.running || [],
+      // NUEVO: franja horaria de bloqueo configurada en opciones
+      blocked: attrs.blocked === true,
+      blockWindow: attrs.block_window || "",
       dueSoon:
         count > 0 &&
         ((isFinite(mins) && mins <= win) ||
@@ -115,10 +125,12 @@
       // going. A three-hour delay is exactly the case a restart destroys, and
       // it used to read as safe simply for taking a while.
       get warn() {
-        return this.dueSoon || this.running.length > 0;
+        return this.blocked || this.dueSoon || this.running.length > 0;
       },
     };
   }
+
+
 
   function forceRefresh(entityId) {
     const hass = root() && root().hass;
@@ -274,12 +286,13 @@
   function relative(minutes) {
     const mins = Number(minutes);
     if (!isFinite(mins)) return "";
-    if (mins < 1) return "in under a minute";
-    if (mins < 60) return `in ${Math.round(mins)} min`;
+    const es = isEs();
+    if (mins < 1) return es ? "en menos de 1 min" : "in under a minute";
+    if (mins < 60) return es ? `en ${Math.round(mins)} min` : `in ${Math.round(mins)} min`;
     const hours = Math.floor(mins / 60);
     const rest = Math.round(mins % 60);
-    if (rest === 0) return `in ${hours} hr`;
-    return `in ${hours} hr ${rest} min`;
+    if (rest === 0) return es ? `en ${hours} h` : `in ${hours} hr`;
+    return es ? `en ${hours} h ${rest} min` : `in ${hours} hr ${rest} min`;
   }
 
   /**
@@ -437,9 +450,8 @@
    */
   function kindOf(item) {
     if (item && item.source === "schedule") return "Scheduler";
-    return String((item && item.entity_id) || "").startsWith("script.")
-      ? "Script"
-      : "Automation";
+    if (String((item && item.entity_id) || "").startsWith("script.")) return "Script";
+    return isEs() ? "Automatización" : "Automation";
   }
 
   /** The pill already says "Scheduler", so drop a redundant name prefix. */
@@ -456,9 +468,10 @@
      * upcoming run, which is exactly the wrong impression.
      */
     if (item.countdown === true) {
+      const suffix = isEs() ? "reiniciar lo cancela" : "restarting cancels it";
       return row(
         trimKind(item.alias),
-        `${clockTime(item)} · ${relative(item.minutes)} — restarting cancels it`,
+        `${clockTime(item)} · ${relative(item.minutes)} — ${suffix}`,
         kindOf(item),
         "rg-live",
         item.entity_id
@@ -476,11 +489,17 @@
   /** "for 12 s" / "for 4 min" / "for 3 hr 20 min" - how long it has been going. */
   function ago(seconds) {
     if (seconds == null || !isFinite(seconds)) return "";
-    if (seconds < 60) return `for ${Math.round(seconds)} s`;
+    const es = isEs();
+    if (!(seconds >= 60)) {
+      return es ? `hace ${Math.round(seconds)} s` : `for ${Math.round(seconds)} s`;
+    }
     const mins = Math.round(seconds / 60);
-    if (mins < 60) return `for ${mins} min`;
+    if (!(mins >= 60)) {
+      return es ? `hace ${mins} min` : `for ${mins} min`;
+    }
     const hours = Math.floor(mins / 60);
     const rest = mins % 60;
+    if (es) return rest ? `hace ${hours} h ${rest} min` : `hace ${hours} h`;
     return rest ? `for ${hours} hr ${rest} min` : `for ${hours} hr`;
   }
 
@@ -492,11 +511,13 @@
    */
   function describeRun(run) {
     const detail = ago(run.seconds_ago);
+    const es = isEs();
+    const text = detail
+      ? (es ? `Ejecutándose (${detail}) — reiniciar lo detendrá` : `Still running ${detail} — restarting stops it`)
+      : (es ? "Ejecutándose — reiniciar lo detendrá" : "Still running — restarting stops it");
     return row(
       trimKind(run.alias),
-      detail
-        ? `Still running ${detail} — restarting stops it`
-        : "Still running — restarting stops it",
+      text,
       kindOf(run),
       "rg-live",
       run.entity_id
@@ -510,16 +531,17 @@
   /** "in the next hour" / "in the next 25 min", for the lookahead window. */
   function horizon(minutes) {
     const mins = parseInt(minutes, 10);
-    if (!isFinite(mins)) return "later";
-    if (mins === 60) return "in the next hour";
-    if (mins % 60 === 0) return `in the next ${mins / 60} hr`;
-    return `in the next ${mins} min`;
+    const es = isEs();
+    if (!isFinite(mins)) return es ? "más tarde" : "later";
+    if (mins === 60) return es ? "en la próxima hora" : "in the next hour";
+    if (mins % 60 === 0) return es ? `en las próximas ${mins / 60} h` : `in the next ${mins / 60} hr`;
+    return es ? `en los próximos ${mins} min` : `in the next ${mins} min`;
   }
-
 
   /** Returns { type: "error"|"success", title, body } or null to hide. */
   function describeState(info, armed) {
     if (!info || info.missing) return null;
+    const es = isEs();
 
     if (info.warn) {
       // Every run in progress, first and together. A long-running one used to
@@ -533,69 +555,120 @@
         : "";
       const hidden = info.dueSoon ? info.atRisk.length - MAX_LISTED : 0;
       const more =
-        (hidden > 0
-          ? `<span class="rg-line">…and ${hidden} more inside the window</span>`
+        (hidden >= 1
+          ? `<span class="rg-line">${
+              es
+                ? `…y ${hidden} más dentro de la ventana`
+                : `…and ${hidden} more inside the window`
+            }</span>`
           : "") +
         (info.dueSoon && info.later.length
-          ? `<span class="rg-line">+${info.later.length} more ${horizon(
-              info.lookahead
-            )}</span>`
+          ? `<span class="rg-line">+${info.later.length} ${
+              es ? "más" : "more"
+            } ${horizon(info.lookahead)}</span>`
           : "");
 
       // lead with the number that decides it: how long you have
       const midRun = info.running.length;
       const counting = (info.counting || []).length;
       let title;
-      if (midRun && info.dueSoon) {
-        title = `Wait — something is running, next run ${relative(info.mins)}`;
+      if (info.blocked && (midRun || info.dueSoon)) {
+        title = es
+          ? `Bloqueo horario (${info.blockWindow}) — y tareas activas`
+          : `Time restriction (${info.blockWindow}) — and active tasks`;
+      } else if (info.blocked) {
+        title = es
+          ? `Reinicio restringido por horario (${info.blockWindow})`
+          : `Restart restricted by schedule (${info.blockWindow})`;
+      } else if (midRun && info.dueSoon) {
+        title = es
+          ? `Espera — hay algo ejecutándose, próxima ejecución ${relative(info.mins)}`
+          : `Wait — something is running, next run ${relative(info.mins)}`;
       } else if (midRun) {
-        title = plural(
-          midRun,
-          "Wait — an automation is running right now",
-          "Wait — {n} automations are running right now"
-        );
+        title = es
+          ? plural(
+              midRun,
+              "Espera — hay 1 automatización ejecutándose ahora mismo",
+              "Espera — hay {n} automatizaciones ejecutándose ahora mismo"
+            )
+          : plural(
+              midRun,
+              "Wait — an automation is running right now",
+              "Wait — {n} automations are running right now"
+            );
       } else if (counting) {
         // not "next run in 25 min": that reads as something a restart merely
         // delays, and this is one a restart cancels
-        title = plural(
-          counting,
-          "Wait — an automation is counting down right now",
-          "Wait — {n} automations are counting down right now"
-        );
+        title = es
+          ? plural(
+              counting,
+              "Espera — hay 1 cuenta atrás activa ahora mismo",
+              "Espera — hay {n} cuentas atrás activas ahora mismo"
+            )
+          : plural(
+              counting,
+              "Wait — an automation is counting down right now",
+              "Wait — {n} automations are counting down right now"
+            );
       } else {
-        title = `Wait — next run ${relative(info.mins)}`;
+        title = es
+          ? `Espera — próxima ejecución ${relative(info.mins)}`
+          : `Wait — next run ${relative(info.mins)}`;
       }
 
+      // new: info restricted time window
+      const blockLine = info.blocked
+        ? `<span class="rg-line">${
+            es
+              ? `Estás dentro de una franja horaria restringida (<b>${esc(info.blockWindow)}</b>).`
+              : `You are inside a restricted time window (<b>${esc(info.blockWindow)}</b>).`
+          }</span>`
+        : "";
+
       const hints = [];
+      if (info.blocked) {
+        hints.push(
+          es
+            ? "El reinicio está restringido por horario, pero puedes forzarlo bajo tu responsabilidad."
+            : "Restarting is restricted during this time window, but you can override it at your own risk."
+        );
+      }
       if (midRun) {
         hints.push(
-          "Restarting now cuts a run off part-way through, so any steps after a " +
-            "wait or delay never happen."
+          es
+            ? "Reiniciar ahora interrumpirá la ejecución a medias y se perderán los pasos pendientes."
+            : "Restarting now cuts a run off part-way through, so any steps after a wait or delay never happen."
         );
       }
       if (counting) {
         hints.push(
-          "A waiting `for:` countdown is thrown away by a restart and never " +
-            "resumes, so that run does not happen at all - not even late."
+          es
+            ? "Una espera 'for:' en curso se cancela al reiniciar y no se reanuda después."
+            : "A waiting `for:` countdown is thrown away by a restart and never resumes, so that run does not happen at all - not even late."
         );
       }
       if (info.dueSoon && !counting) {
         hints.push(
-          "A restart takes 30-90 seconds, and missed time triggers are not replayed."
+          es
+            ? "Un reinicio tarda 30-90 segundos y los disparadores de hora perdidos no se ejecutan después."
+            : "A restart takes 30-90 seconds, and missed time triggers are not replayed."
         );
       }
+
+      const armedText = es
+        ? "Pulsa Reiniciar de nuevo para continuar de todos modos"
+        : "Tap Restart again to go ahead anyway";
 
       return {
         type: "error",
         title: title,
         body:
+          blockLine +
           runLines +
           dueLines +
           more +
           `<span class="rg-hint">${esc(hints.join(" "))}</span>` +
-          (armed
-            ? `<span class="rg-armed">Tap Restart again to go ahead anyway</span>`
-            : ""),
+          (armed ? `<span class="rg-armed">${armedText}</span>` : ""),
       };
     }
 
@@ -608,20 +681,27 @@
       return {
         type: "success",
         title: next
-          ? `Safe to restart — next run ${relative(next.minutes)}`
-          : "Safe to restart",
+          ? (es
+              ? `Seguro reiniciar — próxima ejecución ${relative(next.minutes)}`
+              : `Safe to restart — next run ${relative(next.minutes)}`)
+          : (es ? "Seguro reiniciar" : "Safe to restart"),
         body: next ? describe(next) : "",
       };
     }
 
     return {
       type: "success",
-      title: "Safe to restart",
+      title: es ? "Seguro reiniciar" : "Safe to restart",
       body:
-        `<span class="rg-line">Nothing scheduled in the next ` +
-        `${info.lookahead} minutes, and nothing is mid-run.</span>` +
+        `<span class="rg-line">${
+          es
+            ? `No hay nada programado en los próximos ${info.lookahead} minutos ni nada ejecutándose.`
+            : `Nothing scheduled in the next ${info.lookahead} minutes, and nothing is mid-run.`
+        }</span>` +
         (info.error
-          ? `<span class="rg-hint">Restart Guard reported: ${esc(info.error)}</span>`
+          ? `<span class="rg-hint">${
+              es ? "Restart Guard reportó:" : "Restart Guard reported:"
+            } ${esc(info.error)}</span>`
           : ""),
     };
   }
@@ -694,10 +774,13 @@
       container.__rgPending = entityId;
       const bar = document.createElement("span");
       bar.className = "rg-ask";
-      bar.innerHTML =
-        "<b>Open it when you tap a row?</b>" +
-        '<button type="button" data-rg-ask="yes">Yes</button>' +
-        '<button type="button" data-rg-ask="no">No</button>';
+      bar.innerHTML = isEs()
+        ? "<b>¿Abrir el elemento al pulsar sobre una fila?</b>" +
+          '<button type="button" data-rg-ask="yes">Sí</button>' +
+          '<button type="button" data-rg-ask="no">No</button>'
+        : "<b>Open it when you tap a row?</b>" +
+          '<button type="button" data-rg-ask="yes">Yes</button>' +
+          '<button type="button" data-rg-ask="no">No</button>';
       container.appendChild(bar);
     });
   }
@@ -737,37 +820,44 @@
    * The bias is the same as the sensor's: anything we are not sure about goes
    * through untouched, and a missing or unavailable sensor never blocks.
    */
-  const ACTIONS = {
-    restart: {
-      key: "restart",
-      confirm: "Restart anyway",
-      proceed: "Restart now",
-      cancelled: "Restart cancelled by Restart Guard",
-      note: "",
-    },
-    update: {
-      key: "update",
-      confirm: "Update anyway",
-      proceed: "Update now",
-      cancelled: "Update cancelled by Restart Guard",
-      note:
-        "A core update installs for several minutes and then restarts on its " +
-        "own, so anything due while it works is missed too.",
-    },
-    reboot: {
-      key: "reboot",
-      confirm: "Reboot anyway",
-      proceed: "Reboot now",
-      cancelled: "Reboot cancelled by Restart Guard",
-      note: "A host reboot takes noticeably longer than a Home Assistant restart.",
-    },
-    shutdown: {
-      key: "shutdown",
-      confirm: "Shut down anyway",
-      proceed: "Shut down now",
-      cancelled: "Shutdown cancelled by Restart Guard",
-      note: "Nothing runs again until the machine is powered back on by hand.",
-    },
+  const getActions = () => {
+    const es = isEs();
+    return {
+      restart: {
+        key: "restart",
+        confirm: es ? "Reiniciar de todos modos" : "Restart anyway",
+        proceed: es ? "Reiniciar ahora" : "Restart now",
+        cancelled: es ? "Reinicio cancelado por Restart Guard" : "Restart cancelled by Restart Guard",
+        note: "",
+      },
+      update: {
+        key: "update",
+        confirm: es ? "Actualizar de todos modos" : "Update anyway",
+        proceed: es ? "Actualizar ahora" : "Update now",
+        cancelled: es ? "Actualización cancelada por Restart Guard" : "Update cancelled by Restart Guard",
+        note: es
+          ? "Una actualización del Core tarda varios minutos y reinicia el sistema al terminar, por lo que también se perderá lo que toque durante ese tiempo."
+          : "A core update installs for several minutes and then restarts on its own, so anything due while it works is missed too.",
+      },
+      reboot: {
+        key: "reboot",
+        confirm: es ? "Reiniciar equipo de todos modos" : "Reboot anyway",
+        proceed: es ? "Reiniciar equipo ahora" : "Reboot now",
+        cancelled: es ? "Reinicio del equipo cancelado por Restart Guard" : "Reboot cancelled by Restart Guard",
+        note: es
+          ? "Un reinicio completo del host tarda bastante más que reiniciar Home Assistant."
+          : "A host reboot takes noticeably longer than a Home Assistant restart.",
+      },
+      shutdown: {
+        key: "shutdown",
+        confirm: es ? "Apagar de todos modos" : "Shut down anyway",
+        proceed: es ? "Apagar ahora" : "Shut down now",
+        cancelled: es ? "Apagado cancelado por Restart Guard" : "Shutdown cancelled by Restart Guard",
+        note: es
+          ? "Nada volverá a ejecutarse hasta que enciendas el equipo manualmente."
+          : "Nothing runs again until the machine is powered back on by hand.",
+      },
+    };
   };
 
   /*
@@ -782,13 +872,23 @@
   const HANDOFF_MS = 5000;
   let bypass = { until: 0, key: null };
   const allowOnce = (action, ms) => {
+    const duration = ms || BYPASS_MS;
     bypass = {
-      until: Date.now() + (ms || BYPASS_MS),
+      until: Date.now() + duration,
       key: (action && action.key) || "restart",
     };
+    const hass = root() && root().hass;
+    const call = (hass && hass.__rgCallService) || (hass && hass.callService);
+    if (call) {
+      Promise.resolve(
+        call("restart_guard", "allow_override", {
+          seconds: Math.max(5, Math.ceil(duration / 1000)),
+        })
+      ).catch(() => {});
+    }
   };
   const bypassed = (action) =>
-    Date.now() < bypass.until && !!action && bypass.key === action.key;
+    !(Date.now() >= bypass.until) && !!action && bypass.key === action.key;
 
   /*
    * Updates that restart something when they finish. The Operating System is
@@ -840,11 +940,27 @@
   function classifyService(domain, service, data, target) {
     const dom = String(domain || "").toLowerCase();
     const srv = String(service || "").toLowerCase();
-    if (dom === "homeassistant" && srv === "restart") return ACTIONS.restart;
-    if (dom === "hassio" && srv === "host_reboot") return ACTIONS.reboot;
-    if (dom === "hassio" && srv === "host_shutdown") return ACTIONS.shutdown;
+    const actions = getActions();
+    if (dom === "homeassistant" && srv === "restart") return actions.restart;
+    if (dom === "button" && srv === "press") {
+      const entities = calledEntities(data, target).map((e) => e.toLowerCase());
+      if (
+        entities.some((e) =>
+          [
+            "button.homeassistant_restart",
+            "button.home_assistant_restart",
+            "button.host_reboot",
+            "button.host_shutdown",
+          ].includes(e)
+        )
+      ) {
+        return actions.restart;
+      }
+    }
+    if (dom === "hassio" && srv === "host_reboot") return actions.reboot;
+    if (dom === "hassio" && srv === "host_shutdown") return actions.shutdown;
     if (dom === "update" && srv === "install") {
-      return calledEntities(data, target).some(isCoreUpdate) ? ACTIONS.update : null;
+      return calledEntities(data, target).some(isCoreUpdate) ? actions.update : null;
     }
     return null;
   }
@@ -869,13 +985,14 @@
     } else {
       return null;
     }
+    const actions = getActions();
     // match on the leading path, not the whole string: these endpoints take a
     // trailing version or sub-path often enough that an exact compare misses
-    if (/^\/core\/restart(\/|$)/.test(path)) return ACTIONS.restart;
-    if (/^\/host\/reboot(\/|$)/.test(path)) return ACTIONS.reboot;
-    if (/^\/(host\/shutdown|core\/stop)(\/|$)/.test(path)) return ACTIONS.shutdown;
+    if (/^\/core\/restart(\/|$)/.test(path)) return actions.restart;
+    if (/^\/host\/reboot(\/|$)/.test(path)) return actions.reboot;
+    if (/^\/(host\/shutdown|core\/stop)(\/|$)/.test(path)) return actions.shutdown;
     // /os/update stages the image and reboots nothing - see CORE_UPDATE_ID
-    if (/^\/(core|supervisor)\/update(\/|$)/.test(path)) return ACTIONS.update;
+    if (/^\/(core|supervisor)\/update(\/|$)/.test(path)) return actions.update;
     return null;
   }
 
@@ -1128,7 +1245,7 @@
   function classifyApi(method, path) {
     if (String(method || "").toLowerCase() !== "post") return null;
     const match = /^repairs\/issues\/fix\/(.+)$/.exec(String(path || ""));
-    return match && restartFlows.has(match[1]) ? ACTIONS.restart : null;
+    return match && restartFlows.has(match[1]) ? getActions().restart : null;
   }
 
   // ------------------------------------------------------------ confirm box
@@ -1440,7 +1557,7 @@
       // would post that form or close the dialog out from under us
       cancel.type = "button";
       cancel.className = "rg-btn";
-      cancel.textContent = "Cancel";
+      cancel.textContent = isEs() ? "Cancelar" : "Cancel";
       const go = document.createElement("button");
       go.type = "button";
       go.className = "rg-btn danger";
@@ -1816,10 +1933,11 @@
     const original = win.restart;
     const wrapped = function (...args) {
       const self = this;
-      shouldProceed(ACTIONS.restart).then(
+      const restartAction = getActions().restart;
+      shouldProceed(restartAction).then(
         (go) => {
           if (go) return original.apply(self, args);
-          editorToast(win, ACTIONS.restart.cancelled);
+          editorToast(win, restartAction.cancelled);
           return undefined;
         },
         // the guard failing is never a reason to refuse a restart
@@ -2006,7 +2124,7 @@
             // this banner has already had its say, so don't also stop the
             // service call it is about to make - but it vouches for a restart
             // only, never for an update that happens to follow it
-            allowOnce(ACTIONS.restart);
+            allowOnce(getActions().restart);
             return;
           }
           event.preventDefault();
