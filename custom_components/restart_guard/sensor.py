@@ -21,13 +21,12 @@ from homeassistant.util import dt as dt_util
 
 from .calc import (
     AutomationInfo,
+    active_block_window,
     key_match as _key_match,
     next_change_from_attributes,
     as_boolean,
     as_list,
     compute,
-    in_window,
-    parse_clock,
     soonest_ahead,
     state_edge,
     sun_slots,
@@ -37,6 +36,7 @@ from .calc import (
     window_from_attributes,
     weekdays_from_conditions,
 )
+
 from .conditions import ConditionEvaluator
 from .schedules import collect as collect_schedules
 from .const import (
@@ -280,22 +280,6 @@ class RestartGuardSensor(SensorEntity):
         }
     )
 
-    def _active_block_window(self, now: dt.datetime) -> str | None:
-        """Devuelve la franja activa (ej. '23:55 - 00:00') si estamos dentro de una."""
-        raw = str(self._options.get(CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS) or "").strip()
-        if not raw:
-            return None
-        for part in raw.replace(";", ",").split(","):
-            chunk = part.strip()
-            if "-" not in chunk:
-                continue
-            start_str, end_str = chunk.split("-", 1)
-            start = parse_clock(start_str.strip())
-            end = parse_clock(end_str.strip())
-            if start is not None and end is not None:
-                if in_window(now, (start, end)):
-                    return f"{start.strftime('%H:%M')} - {end.strftime('%H:%M')}"
-        return None
         
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
@@ -358,7 +342,10 @@ class RestartGuardSensor(SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        active_block = self._active_block_window(dt_util.now())
+        active_block = active_block_window(
+            self._options.get(CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS),
+            dt_util.now(),
+        )
         return {
             # marker so the frontend module can find this entity even if renamed
             "restart_guard": True,
@@ -366,7 +353,7 @@ class RestartGuardSensor(SensorEntity):
             "version": VERSION,
             "blocked": active_block is not None,
             "block_window": active_block,
-            "items": self._items,           
+            "items": self._items,
             "count": self._total,
             "next_at": self._items[0]["at"] if self._items else None,
             # would fire but do nothing, so deliberately not warned about
@@ -419,6 +406,7 @@ class RestartGuardSensor(SensorEntity):
             "schedule_conditions": self._schedule_source,
             "error": self._error,
         }
+
 
     async def async_update(self) -> None:
         """Recalculate. Runs in the event loop, so keep it cheap."""

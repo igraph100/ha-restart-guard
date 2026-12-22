@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import datetime as dt
-import functools
 import hashlib
+import json
 import logging
 from pathlib import Path
 
@@ -12,12 +12,14 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.script import script_stack_cv
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
-from .calc import in_window, parse_clock
+from .calc import active_block_window
 from .const import (
     CONF_BLOCK_WINDOWS,
     CONF_OPEN_ON_TAP,
@@ -44,13 +46,7 @@ _STARTED_AT = STARTED_AT
 
 
 def _module_url(hass: HomeAssistant) -> str:
-    """The frontend module URL, cache-busted by the file's own contents.
-
-    Versioning the URL alone is not enough: the version can go *down* (a
-    pre-release renumbered before publishing), and then the browser already has
-    something different cached under that exact URL and never refetches. A
-    digest of the file changes whenever the file does, in either direction.
-    """
+    """The frontend module URL, cache-busted by the file's own contents."""
     cached = hass.data.get(_URL_KEY)
     if cached:
         return cached
@@ -66,21 +62,7 @@ def _module_url(hass: HomeAssistant) -> str:
 
 
 def _mark_started(hass: HomeAssistant) -> None:
-    """Record when Home Assistant finished starting, once per run.
-
-    A `state ... for:` trigger only arms when Home Assistant *observes* the
-    change. A state restored at startup was never observed, so no countdown is
-    running for it - and predicting one produces a phantom run for the whole
-    `for:` duration after every restart.
-
-    Two things this must not be. Not the moment this integration set up:
-    changing an option reloads the entry while Home Assistant keeps running,
-    and moving the mark forward would suppress a countdown that really is
-    armed - a missed warning, which is worse than the phantom. And not the
-    moment setup *began* at a cold start either, because entities are still
-    being restored then; waiting for the started event puts the mark after the
-    last of them.
-    """
+    """Record when Home Assistant finished starting, once per run."""
     if _STARTED_AT in hass.data:
         return  # a reload: the original mark is the one that means anything
     hass.data[_STARTED_AT] = dt_util.now()
@@ -105,16 +87,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
+
 @callback
 def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Let the banner record the answer to its own prompt.
-
-    The prompt used to write to `localStorage`, which meant answering it once
-    per browser, per phone, per person - and no way to change your mind except
-    to find the same prompt again. Writing it to the config entry instead makes
-    one answer the answer everywhere, and puts it beside the toggle in the
-    options form where it can be flipped back.
-    """
+    """Register integration services."""
 
     async def _set(call: ServiceCall) -> None:
         enabled = bool(call.data["enabled"])
@@ -127,9 +103,6 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
             },
         )
 
-    # Admin-only: the service rewrites the config entry's options, which is an
-    # admin's decision - and the prompt that calls it only appears in the
-    # update and restart dialogs, which only admins can open anyway.
     async_register_admin_service(
         hass,
         DOMAIN,
@@ -152,37 +125,15 @@ def _register_services(hass: HomeAssistant, entry: ConfigEntry) -> None:
         ),
     )
 
-
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload a config entry.
-
-    The static route stays registered - aiohttp cannot unregister one - but the
-    module is dropped from the frontend so the banner stops appearing.
-    """
+    """Unload a config entry."""
     _remove_module_url(hass, _module_url(hass))
-    # Forget the cached URL, so setting up again re-reads the file and hashes
-    # whatever is there now.
-    #
-    # Without this the digest was computed once per Home Assistant process and
-    # kept for its lifetime. Drop a new restart_guard.js in place and reload the
-    # integration, and the frontend was still handed the old URL - which the
-    # browser already had cached, so it kept running the old file no matter how
-    # hard anyone refreshed. The one thing the hash exists to prevent, arrived
-    # at from the other side.
     hass.data.pop(_URL_KEY, None)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload when the user changes options - unless nothing needs reloading.
-
-    Most options change what gets computed, so the entry has to come back up
-    with them. The display ones do not, and reloading for those would be
-    actively harmful: it takes the sensor away for a moment, and the moment is
-    while somebody is standing in the restart dialog reading it. Worse, the
-    prompt that sets one of them lives *in* that dialog, so answering it would
-    blank the very thing being answered.
-    """
+    """Reload when the user changes options - unless nothing needs reloading."""
     key = f"{DOMAIN}_options_{entry.entry_id}"
     before = hass.data.get(key) or {}
     after = dict(entry.options)
@@ -193,8 +144,6 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
         for name in set(before) | set(after)
         if before.get(name) != after.get(name)
     }
-    # an empty set is a subset too, which is the answer we want: the entry was
-    # updated without any option actually changing, so there is nothing to do
     if changed.issubset(DISPLAY_OPTIONS):
         async_dispatcher_send(hass, SIGNAL_OPTIONS)
         return
@@ -206,10 +155,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 # frontend module: served from inside the integration, registered on every page
 # ---------------------------------------------------------------------------
 async def _async_register_static_path(hass: HomeAssistant) -> None:
-    """Serve the bundled restart_guard.js over HTTP.
-
-    Replaces copying the file into /config/www by hand.
-    """
+    """Serve the bundled restart_guard.js over HTTP."""
     if hass.data.get(_STATIC_FLAG):
         return
 
@@ -233,10 +179,7 @@ async def _async_register_static_path(hass: HomeAssistant) -> None:
 
 
 def _add_module_url(hass: HomeAssistant, url: str) -> None:
-    """Load an ES module on every frontend page.
-
-    Replaces the `frontend: extra_module_url:` entry in configuration.yaml.
-    """
+    """Load an ES module on every frontend page."""
     if not _frontend_call("add_extra_js_url", hass, url):
         store = hass.data.get("frontend_extra_module_url")
         if store is None:
@@ -274,32 +217,33 @@ def _frontend_call(name: str, hass: HomeAssistant, url: str) -> bool:
         return False
     return True
 
-def _active_block_window(entry: ConfigEntry, now: dt.datetime) -> str | None:
-    """Devuelve la franja horaria activa si estamos dentro de una."""
-    options = {**entry.data, **entry.options}
-    raw = str(options.get(CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS) or "").strip()
-    if not raw:
-        return None
-    for part in raw.replace(";", ",").split(","):
-        chunk = part.strip()
-        if "-" not in chunk:
+def _load_notification_text(
+    hass: HomeAssistant, service: str, window: str
+) -> tuple[str, str]:
+    """Load localized blocked-restart notification strings from integration JSON."""
+    lang = str(getattr(hass.config, "language", "en") or "en").lower().split("-")[0]
+    base = Path(__file__).parent
+    candidates = [base / "translations" / f"{lang}.json", base / "strings.json"]
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            notif = data.get("notifications", {}).get("restart_blocked", {})
+            title = notif.get("title")
+            template = notif.get("message")
+            if title and template:
+                return title, template.format(service=service, window=window)
+        except Exception:  # noqa: BLE001 - fall back to default English text
             continue
-        start_str, end_str = chunk.split("-", 1)
-        start = parse_clock(start_str.strip())
-        end = parse_clock(end_str.strip())
-        if start is not None and end is not None:
-            if in_window(now, (start, end)):
-                return f"{start.strftime('%H:%M')} - {end.strftime('%H:%M')}"
-    return None
+    return (
+        "⚠️ Restart blocked by schedule",
+        f"Execution of `{service}` was blocked because the restricted time window **{window}** is currently active.",
+    )
 
 
 @callback
 def _async_install_service_guard(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Envuelve los handlers oficiales de reinicio/apagado en el backend."""
-    guard_flag = f"{DOMAIN}_service_guard_installed"
-    if hass.data.get(guard_flag):
-        return
-    hass.data[guard_flag] = True
+    """Wrap core restart/shutdown service handlers and restore them on unload."""
+    originals: list[tuple[str, str, object, object, object]] = []
 
     def _wrap_service(domain: str, service: str, check_button: bool = False) -> None:
         services_map = getattr(hass.services, "_services", {})
@@ -310,6 +254,7 @@ def _async_install_service_guard(hass: HomeAssistant, entry: ConfigEntry) -> Non
         orig_job = svc_obj.job
         orig_schema = svc_obj.schema
         orig_supports_response = getattr(svc_obj, "supports_response", None)
+        originals.append((domain, service, orig_job, orig_schema, orig_supports_response))
 
         async def _guarded_handler(call: ServiceCall):
             should_check = True
@@ -331,25 +276,28 @@ def _async_install_service_guard(hass: HomeAssistant, entry: ConfigEntry) -> Non
                     for e in entities
                 )
 
-            if should_check:
+            # Allow Home Assistant's own internal recovery restarts (no user and not from a script/automation)
+            is_system_recovery = (
+                call.context.user_id is None and not script_stack_cv.get()
+            )
+
+            if should_check and not is_system_recovery:
+                # Non-admin users must receive Unauthorized rather than a silent success
+                if call.context.user_id is not None:
+                    user = await hass.auth.async_get_user(call.context.user_id)
+                    if user is None or not user.is_admin:
+                        raise Unauthorized(context=call.context)
+
                 now = dt_util.now()
-                window = _active_block_window(entry, now)
+                options = {**entry.data, **entry.options}
+                raw_windows = options.get(CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS)
+                window = active_block_window(raw_windows, now)
                 override_until = hass.data.get(OVERRIDE_UNTIL_KEY)
                 allowed = override_until is not None and now <= override_until
 
                 if window and not allowed:
-                    is_es = str(getattr(hass.config, "language", "en") or "en").lower().startswith("es")
-                    title = (
-                        "⚠️ Reinicio bloqueado por horario"
-                        if is_es
-                        else "⚠️ Restart blocked by schedule"
-                    )
-                    message = (
-                        f"Se ha bloqueado la ejecución de `{domain}.{service}` porque "
-                        f"está activa la franja horaria restringida **{window}**."
-                        if is_es
-                        else f"Execution of `{domain}.{service}` was blocked because "
-                        f"the restricted time window **{window}** is currently active."
+                    title, message = await hass.async_add_executor_job(
+                        _load_notification_text, hass, f"{domain}.{service}", window
                     )
                     hass.async_create_task(
                         hass.services.async_call(
@@ -373,7 +321,7 @@ def _async_install_service_guard(hass: HomeAssistant, entry: ConfigEntry) -> Non
         hass.services.async_register(
             domain, service, _guarded_handler, schema=orig_schema, **kwargs
         )
-        
+
     @callback
     def _apply_all(_event=None) -> None:
         _wrap_service("homeassistant", "restart")
@@ -382,6 +330,22 @@ def _async_install_service_guard(hass: HomeAssistant, entry: ConfigEntry) -> Non
         _wrap_service("hassio", "host_shutdown")
         _wrap_service("button", "press", check_button=True)
 
+    @callback
+    def _restore_all() -> None:
+        for domain, service, orig_job, orig_schema, orig_supports_response in originals:
+            kwargs = {}
+            if orig_supports_response is not None:
+                kwargs["supports_response"] = orig_supports_response
+            hass.services.async_register(
+                domain, service, orig_job.target, schema=orig_schema, **kwargs
+            )
+        originals.clear()
+
     _apply_all()
     if hass.state is not CoreState.running:
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _apply_all)
+        unsub_start = hass.bus.async_listen_once(
+            EVENT_HOMEASSISTANT_STARTED, _apply_all
+        )
+        entry.async_on_unload(unsub_start)
+
+    entry.async_on_unload(_restore_all)

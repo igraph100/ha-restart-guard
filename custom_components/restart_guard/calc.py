@@ -374,6 +374,73 @@ def in_window(moment: dt.datetime, window: tuple[dt.time, dt.time] | None) -> bo
         return after <= clock < before
     return clock >= after or clock < before
 
+_CLOCK_12H_RE = re.compile(
+    r"^(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>[ap]\.?m\.?)$",
+    re.IGNORECASE,
+)
+
+
+def parse_window_clock(value: Any) -> dt.time | None:
+    """Parse 24-hour ('14:00') or 12-hour ('9am', '5:30 PM') wall-clock text."""
+    clock = parse_clock(value)
+    if clock is not None:
+        return clock
+    if not isinstance(value, str):
+        return None
+    match = _CLOCK_12H_RE.match(value.strip())
+    if not match:
+        return None
+    hour = int(match.group("hour"))
+    minute = int(match.group("minute") or 0)
+    ampm = match.group("ampm").lower().replace(".", "")
+    if not (1 <= hour <= 12 and 0 <= minute < 60):
+        return None
+    if ampm == "am":
+        hour = 0 if hour == 12 else hour
+    else:
+        hour = 12 if hour == 12 else hour + 12
+    return dt.time(hour, minute, 0)
+
+
+def parse_block_windows(raw: Any) -> list[tuple[dt.time, dt.time]]:
+    """Parse comma/semicolon-separated time ranges into (start, end) pairs.
+
+    Supports both 24-hour ('14:00-14:30') and 12-hour ('9am-5pm') formats.
+    Raises ValueError if any entry is malformed or starts and ends at the
+    exact same time.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    windows: list[tuple[dt.time, dt.time]] = []
+    for part in text.replace(";", ",").split(","):
+        chunk = part.strip()
+        if not chunk:
+            continue
+        if "-" not in chunk:
+            raise ValueError(f"Missing '-' in time range: {chunk!r}")
+        start_str, end_str = chunk.split("-", 1)
+        start = parse_window_clock(start_str.strip())
+        end = parse_window_clock(end_str.strip())
+        if start is None or end is None:
+            raise ValueError(f"Invalid time in range: {chunk!r}")
+        if start == end:
+            raise ValueError(f"Start and end time cannot be identical: {chunk!r}")
+        windows.append((start, end))
+    return windows
+
+
+def active_block_window(raw: Any, now: dt.datetime) -> str | None:
+    """Return the active restricted window formatted as 'HH:MM - HH:MM', or None."""
+    try:
+        windows = parse_block_windows(raw)
+    except ValueError:
+        return None
+    for start, end in windows:
+        if in_window(now, (start, end)):
+            return f"{start.strftime('%H:%M')} - {end.strftime('%H:%M')}"
+    return None
+
 
 def sun_slots(
     base: dt.datetime, offset: int, now: dt.datetime

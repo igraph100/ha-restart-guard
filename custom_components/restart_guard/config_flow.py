@@ -10,6 +10,7 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
+from .calc import parse_block_windows
 from .const import (
     CONF_BLOCK_WINDOWS,
     CONF_CHECK_CONDITIONS,
@@ -62,45 +63,45 @@ def _schema(current: dict[str, Any]) -> vol.Schema:
     )
 
     fields: dict[Any, Any] = {
-            vol.Required(
-                CONF_WARN_WINDOW,
-                default=current.get(CONF_WARN_WINDOW, DEFAULT_WARN_WINDOW),
-            ): _number(1, 60),
-            vol.Required(
-                CONF_LOOKAHEAD,
-                default=current.get(CONF_LOOKAHEAD, DEFAULT_LOOKAHEAD),
-            ): _number(10, 1440),
-            vol.Required(
-                CONF_MIN_INTERVAL,
-                default=current.get(CONF_MIN_INTERVAL, DEFAULT_MIN_INTERVAL),
-            ): _number(5, 720),
-            vol.Optional(
-                CONF_BLOCK_WINDOWS,
-                description={
-                    "suggested_value": current.get(
-                        CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS
-                    )
-                },
-            ): selector.TextSelector(
-                selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+        vol.Required(
+            CONF_WARN_WINDOW,
+            default=current.get(CONF_WARN_WINDOW, DEFAULT_WARN_WINDOW),
+        ): _number(1, 60),
+        vol.Required(
+            CONF_LOOKAHEAD,
+            default=current.get(CONF_LOOKAHEAD, DEFAULT_LOOKAHEAD),
+        ): _number(10, 1440),
+        vol.Required(
+            CONF_MIN_INTERVAL,
+            default=current.get(CONF_MIN_INTERVAL, DEFAULT_MIN_INTERVAL),
+        ): _number(5, 720),
+        vol.Optional(
+            CONF_BLOCK_WINDOWS,
+            description={
+                "suggested_value": current.get(
+                    CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS
+                )
+            },
+        ): selector.TextSelector(
+            selector.TextSelectorConfig(type=selector.TextSelectorType.TEXT)
+        ),
+        vol.Required(
+            CONF_CHECK_CONDITIONS,
+            default=current.get(
+                CONF_CHECK_CONDITIONS, DEFAULT_CHECK_CONDITIONS
             ),
-            vol.Required(
-                CONF_CHECK_CONDITIONS,
-                default=current.get(
-                    CONF_CHECK_CONDITIONS, DEFAULT_CHECK_CONDITIONS
-                ),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_TRACK_SCHEDULES,
-                default=current.get(
-                    CONF_TRACK_SCHEDULES, DEFAULT_TRACK_SCHEDULES
-                ),
-            ): selector.BooleanSelector(),
-            vol.Required(
-                CONF_OPEN_ON_TAP,
-                default=current.get(CONF_OPEN_ON_TAP, DEFAULT_OPEN_ON_TAP),
-            ): selector.BooleanSelector(),
-        }
+        ): selector.BooleanSelector(),
+        vol.Required(
+            CONF_TRACK_SCHEDULES,
+            default=current.get(
+                CONF_TRACK_SCHEDULES, DEFAULT_TRACK_SCHEDULES
+            ),
+        ): selector.BooleanSelector(),
+        vol.Required(
+            CONF_OPEN_ON_TAP,
+            default=current.get(CONF_OPEN_ON_TAP, DEFAULT_OPEN_ON_TAP),
+        ): selector.BooleanSelector(),
+    }
 
     if watching_schedules:
         # Optional because blank is a real answer: no dashboard set, so
@@ -123,6 +124,16 @@ def _schema(current: dict[str, Any]) -> vol.Schema:
     return vol.Schema(fields)
 
 
+def _validate_windows(user_input: dict[str, Any]) -> dict[str, str]:
+    """Validate block_windows input and return form errors if invalid."""
+    raw = user_input.get(CONF_BLOCK_WINDOWS, "")
+    try:
+        parse_block_windows(raw)
+    except ValueError:
+        return {CONF_BLOCK_WINDOWS: "invalid_block_windows"}
+    return {}
+
+
 class RestartGuardConfigFlow(ConfigFlow, domain=DOMAIN):
     """Single-instance setup flow."""
 
@@ -134,10 +145,17 @@ class RestartGuardConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
 
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(title="Restart Guard", data=user_input)
+            cleaned = {CONF_BLOCK_WINDOWS: "", **user_input}
+            errors = _validate_windows(cleaned)
+            if not errors:
+                return self.async_create_entry(title="Restart Guard", data=cleaned)
 
-        return self.async_show_form(step_id="user", data_schema=_schema({}))
+        current = user_input if user_input is not None else {}
+        return self.async_show_form(
+            step_id="user", data_schema=_schema(current), errors=errors
+        )
 
     @staticmethod
     @callback
@@ -151,22 +169,34 @@ class RestartGuardOptionsFlow(OptionsFlow):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        errors: dict[str, str] = {}
         if user_input is not None:
-            # Merged, not replaced. `tap_answered` is deliberately absent from
-            # the form - it is bookkeeping, not a setting - and saving options
-            # would otherwise wipe it and start asking everybody again.
-            #
-            # Saving also counts as answering: the toggle is right there in the
-            # form, so whoever pressed submit has already had their say and
-            # should not then be asked the same question by the banner.
-            return self.async_create_entry(
-                title="",
-                data={
-                    **self.config_entry.options,
-                    **user_input,
-                    CONF_TAP_ANSWERED: True,
-                },
-            )
+            # Frontend omits cleared optional text inputs from user_input, so
+            # explicitly default block_windows to "" to allow clearing it.
+            cleaned = {CONF_BLOCK_WINDOWS: "", **user_input}
+            errors = _validate_windows(cleaned)
+            if not errors:
+                # Merged, not replaced. `tap_answered` is deliberately absent from
+                # the form - it is bookkeeping, not a setting - and saving options
+                # would otherwise wipe it and start asking everybody again.
+                #
+                # Saving also counts as answering: the toggle is right there in the
+                # form, so whoever pressed submit has already had their say and
+                # should not then be asked the same question by the banner.
+                return self.async_create_entry(
+                    title="",
+                    data={
+                        **self.config_entry.options,
+                        **cleaned,
+                        CONF_TAP_ANSWERED: True,
+                    },
+                )
 
-        current = {**self.config_entry.data, **self.config_entry.options}
-        return self.async_show_form(step_id="init", data_schema=_schema(current))
+        current = (
+            {CONF_BLOCK_WINDOWS: "", **user_input}
+            if user_input is not None
+            else {**self.config_entry.data, **self.config_entry.options}
+        )
+        return self.async_show_form(
+            step_id="init", data_schema=_schema(current), errors=errors
+        )

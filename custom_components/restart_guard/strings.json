@@ -19,13 +19,16 @@
           "warn_window": "How close counts as too close to restart.",
           "lookahead": "Automations further out than this are not tracked.",
           "min_interval": "Stops every-5-minutes automations from warning constantly.",
-          "block_windows": "Time ranges where restarting triggers a warning and requires confirmation to override, e.g. 23:55-00:00, 14:00-14:30.",
+          "block_windows": "Time ranges (24h or 12h AM/PM) where restarts from automations and scripts are blocked and UI restarts require confirmation, e.g. 23:55-00:00, 9am-5pm.",
           "check_conditions": "Don't warn about an automation that would fire and do nothing, because its conditions don't pass or no choose branch matches. Turn this off to warn about every scheduled run regardless.",
           "track_schedules": "Include schedules from the Scheduler component (nielsfaber). Only enabled schedules count - a disabled one keeps publishing a next trigger time it will never act on.",
           "open_on_tap": "Tap an automation, script or schedule in the warning to go straight to it.",
           "scheduler_path": "Only for schedules. Enter the dashboard your scheduler card is on, for example /lovelace/scheduler. Leave empty and the row opens the entity dialog instead."
         }
       }
+    },
+    "error": {
+      "invalid_block_windows": "Invalid time range. Use HH:MM-HH:MM or 12h AM/PM (e.g. 23:55-00:00, 9am-5pm) with distinct start and end times."
     },
     "abort": {
       "already_configured": "Restart Guard is already set up."
@@ -49,13 +52,16 @@
           "warn_window": "How close counts as too close to restart.",
           "lookahead": "Automations further out than this are not tracked.",
           "min_interval": "Stops every-5-minutes automations from warning constantly.",
-          "block_windows": "Time ranges where restarting triggers a warning and requires confirmation to override, e.g. 23:55-00:00, 14:00-14:30.",
+          "block_windows": "Time ranges (24h or 12h AM/PM) where restarts from automations and scripts are blocked and UI restarts require confirmation, e.g. 23:55-00:00, 9am-5pm.",
           "check_conditions": "Don't warn about an automation that would fire and do nothing, because its conditions don't pass or no choose branch matches. Turn this off to warn about every scheduled run regardless.",
           "track_schedules": "Include schedules from the Scheduler component (nielsfaber). Only enabled schedules count - a disabled one keeps publishing a next trigger time it will never act on.",
           "open_on_tap": "Tap an automation, script or schedule in the warning to go straight to it.",
           "scheduler_path": "Only for schedules. Enter the dashboard your scheduler card is on, for example /lovelace/scheduler. Leave empty and the row opens the entity dialog instead."
         }
       }
+    },
+    "error": {
+      "invalid_block_windows": "Invalid time range. Use HH:MM-HH:MM or 12h AM/PM (e.g. 23:55-00:00, 9am-5pm) with distinct start and end times."
     }
   },
   "services": {
@@ -68,6 +74,22 @@
           "description": "Whether a tap opens the automation, script or schedule."
         }
       }
+    },
+    "allow_override": {
+      "name": "Allow restart override",
+      "description": "Temporarily allows a restart or reboot during a restricted time window.",
+      "fields": {
+        "seconds": {
+          "name": "Duration",
+          "description": "How many seconds the temporary override stays active."
+        }
+      }
+    }
+  },
+  "notifications": {
+    "restart_blocked": {
+      "title": "⚠️ Restart blocked by schedule",
+      "message": "Execution of `{service}` was blocked because the restricted time window **{window}** is currently active."
     }
   }
 }
