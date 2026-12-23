@@ -1,7 +1,7 @@
 """Constants for Restart Guard."""
 
 DOMAIN = "restart_guard"
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 CONF_WARN_WINDOW = "warn_window"
 CONF_LOOKAHEAD = "lookahead"
@@ -27,16 +27,23 @@ DEFAULT_TAP_ANSWERED = False
 # and its UI is a card the user places on a dashboard we cannot discover. Empty
 # means "no idea", and those rows open the entity's more-info dialog instead.
 DEFAULT_SCHEDULER_PATH = ""
+# "23:55-00:00, 9am-5pm". Empty means restarts are never restricted.
 DEFAULT_BLOCK_WINDOWS = ""
 
 # Options that only change what the banner does, not what it computes. Changing
 # one must not reload the config entry: a reload takes the sensor away for a
 # moment, and the moment in question is while somebody has the restart dialog
 # open. The sensor reads its options live, so a state write is enough.
-DISPLAY_OPTIONS = (CONF_OPEN_ON_TAP, CONF_TAP_ANSWERED, CONF_SCHEDULER_PATH, CONF_BLOCK_WINDOWS)
+DISPLAY_OPTIONS = (
+    CONF_OPEN_ON_TAP,
+    CONF_TAP_ANSWERED,
+    CONF_SCHEDULER_PATH,
+    CONF_BLOCK_WINDOWS,
+)
 
 # sets open_on_tap from the banner's own yes/no prompt
 SERVICE_SET_OPEN_ON_TAP = "set_open_on_tap"
+# lets a confirmed restart through a restricted time window
 SERVICE_ALLOW_OVERRIDE = "allow_override"
 OVERRIDE_UNTIL_KEY = f"{DOMAIN}_override_until"
 

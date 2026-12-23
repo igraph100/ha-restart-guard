@@ -67,6 +67,9 @@ def _schema(current: dict[str, Any]) -> vol.Schema:
             CONF_WARN_WINDOW,
             default=current.get(CONF_WARN_WINDOW, DEFAULT_WARN_WINDOW),
         ): _number(1, 60),
+        # up to a full day: calendar-driven automations turn over at
+        # sunset or candle lighting, which is routinely 12-20 hours out,
+        # and a four-hour ceiling could never reach them
         vol.Required(
             CONF_LOOKAHEAD,
             default=current.get(CONF_LOOKAHEAD, DEFAULT_LOOKAHEAD),
@@ -166,14 +169,23 @@ class RestartGuardConfigFlow(ConfigFlow, domain=DOMAIN):
 class RestartGuardOptionsFlow(OptionsFlow):
     """Let the user retune the windows without reinstalling."""
 
+    # the optional text boxes on the form as it was last shown
+    _text_boxes: tuple[str, ...] = ()
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> FlowResult:
+        current = {**self.config_entry.data, **self.config_entry.options}
         errors: dict[str, str] = {}
         if user_input is not None:
-            # Frontend omits cleared optional text inputs from user_input, so
-            # explicitly default block_windows to "" to allow clearing it.
-            cleaned = {CONF_BLOCK_WINDOWS: "", **user_input}
+            # The frontend leaves an emptied text box out of the answer
+            # altogether, and merging would then quietly keep the old value. So
+            # a box that was on the form and is missing here means "cleared".
+            #
+            # Only one that was on the form: the scheduler dashboard is hidden
+            # while schedules are not being watched, and saving something else
+            # meanwhile must not wipe it.
+            cleaned = {**dict.fromkeys(self._text_boxes, ""), **user_input}
             errors = _validate_windows(cleaned)
             if not errors:
                 # Merged, not replaced. `tap_answered` is deliberately absent from
@@ -191,12 +203,11 @@ class RestartGuardOptionsFlow(OptionsFlow):
                         CONF_TAP_ANSWERED: True,
                     },
                 )
+            current = {**current, **cleaned}
 
-        current = (
-            {CONF_BLOCK_WINDOWS: "", **user_input}
-            if user_input is not None
-            else {**self.config_entry.data, **self.config_entry.options}
+        schema = _schema(current)
+        on_form = {str(key) for key in schema.schema}
+        self._text_boxes = tuple(
+            key for key in (CONF_BLOCK_WINDOWS, CONF_SCHEDULER_PATH) if key in on_form
         )
-        return self.async_show_form(
-            step_id="init", data_schema=_schema(current), errors=errors
-        )
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

@@ -36,7 +36,6 @@ from .calc import (
     window_from_attributes,
     weekdays_from_conditions,
 )
-
 from .conditions import ConditionEvaluator
 from .schedules import collect as collect_schedules
 from .const import (
@@ -280,7 +279,6 @@ class RestartGuardSensor(SensorEntity):
         }
     )
 
-        
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self._entry = entry
@@ -339,7 +337,6 @@ class RestartGuardSensor(SensorEntity):
     def native_value(self) -> float:
         return self._value
 
-
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         active_block = active_block_window(
@@ -351,6 +348,7 @@ class RestartGuardSensor(SensorEntity):
             "restart_guard": True,
             # so "did my copy actually land?" is answerable at a glance
             "version": VERSION,
+            # inside a restricted time window right now, and which one
             "blocked": active_block is not None,
             "block_window": active_block,
             "items": self._items,
@@ -406,7 +404,6 @@ class RestartGuardSensor(SensorEntity):
             "schedule_conditions": self._schedule_source,
             "error": self._error,
         }
-
 
     async def async_update(self) -> None:
         """Recalculate. Runs in the event loop, so keep it cheap."""

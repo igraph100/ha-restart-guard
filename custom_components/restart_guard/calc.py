@@ -374,6 +374,7 @@ def in_window(moment: dt.datetime, window: tuple[dt.time, dt.time] | None) -> bo
         return after <= clock < before
     return clock >= after or clock < before
 
+
 _CLOCK_12H_RE = re.compile(
     r"^(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<ampm>[ap]\.?m\.?)$",
     re.IGNORECASE,
@@ -407,12 +408,15 @@ def parse_block_windows(raw: Any) -> list[tuple[dt.time, dt.time]]:
 
     Supports both 24-hour ('14:00-14:30') and 12-hour ('9am-5pm') formats.
     Raises ValueError if any entry is malformed or starts and ends at the
-    exact same time.
+    exact same time: ``in_window`` would read that one as the whole day, and
+    nobody types 14:00-14:00 meaning "never restart".
     """
     text = str(raw or "").strip()
     if not text:
         return []
     windows: list[tuple[dt.time, dt.time]] = []
+    # phones like to turn a typed hyphen into a dash
+    text = text.replace("\u2013", "-").replace("\u2014", "-")
     for part in text.replace(";", ",").split(","):
         chunk = part.strip()
         if not chunk:
