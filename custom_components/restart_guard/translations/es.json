@@ -86,10 +86,9 @@
       }
     }
   },
-  "notifications": {
+  "exceptions": {
     "restart_blocked": {
-      "title": "⚠️ Reinicio bloqueado por horario",
-      "message": "Se ha bloqueado la ejecución de `{service}` porque está activa la franja horaria restringida **{window}**."
+      "message": "Restart Guard ha bloqueado {action}: está activa la franja horaria restringida {window}."
     }
   }
 }

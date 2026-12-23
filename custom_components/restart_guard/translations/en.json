@@ -86,10 +86,9 @@
       }
     }
   },
-  "notifications": {
+  "exceptions": {
     "restart_blocked": {
-      "title": "⚠️ Restart blocked by schedule",
-      "message": "Execution of `{service}` was blocked because the restricted time window **{window}** is currently active."
+      "message": "{action} was blocked by Restart Guard: the restricted time window {window} is active."
     }
   }
 }
