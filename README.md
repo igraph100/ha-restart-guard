@@ -17,7 +17,7 @@ through a `delay`. Restart Guard puts that information in front of you *in Home
 Assistant's own restart dialog*, and makes the Restart row need a second, deliberate
 tap when it matters.
 
-**[Install](#installation)** · [Screenshots](#what-it-looks-like) · [What else is guarded](#what-else-is-guarded) · [When it stays quiet](#when-it-stays-quiet) · [Scheduler](#scheduler-support) · [Options](#options) · [The entity](#the-entity) · [⚠️ What it cannot catch](#what-it-cannot-catch)
+**[Install](#installation)** · [Screenshots](#what-it-looks-like) · [What else is guarded](#what-else-is-guarded) · [Restricted times](#restricted-time-windows) · [When it stays quiet](#when-it-stays-quiet) · [Scheduler](#scheduler-support) · [Options](#options) · [The entity](#the-entity) · [⚠️ What it cannot catch](#what-it-cannot-catch)
 
 ---
 
@@ -90,6 +90,33 @@ the Home Assistant frontend:
 - `update.install` on the Home Assistant Core update entity
 
 ![A HACS restart-required repair, interrupted by the same warning][img-update]
+
+---
+
+## Restricted time windows
+
+Some hours are a bad time to restart whatever is scheduled. Put them in **Restricted time
+windows** and two things happen while one is active:
+
+- **From the Home Assistant UI**, the restart dialog turns red and asks for the second tap,
+  even if no automation is due. Confirm and it goes ahead.
+- **From an automation or script**, the restart is blocked. The action fails with an
+  error, so nothing after it runs as if the restart had happened, and you get a
+  notification saying what was blocked.
+
+Separate several with commas, in 24-hour or 12-hour time: `23:55-00:00, 9am-5pm`. A window
+may run past midnight. Leave it empty, which is the default, and nothing is restricted.
+
+This covers `homeassistant.restart`, `homeassistant.stop`, `hassio.host_reboot`,
+`hassio.host_shutdown`, and buttons named `button.homeassistant_restart`,
+`button.home_assistant_restart`, `button.host_reboot` or `button.host_shutdown`.
+
+Restarts Home Assistant decides on by itself are never blocked. After a network change
+that locks you out, it goes back to the old settings and restarts so you can get in again,
+and that has to work at any hour.
+
+To let an automation through on purpose, call `restart_guard.allow_override` just before
+the restart. It lasts 15 seconds unless you give it another number.
 
 ---
 
@@ -242,6 +269,7 @@ follows the **Stay quiet when conditions can't pass** option.
 | Warn if an automation is due within | 6 min | How close counts as too close to restart |
 | Look ahead at most | 60 min | Automations further out than this aren't tracked. Up to 1440, since calendar-driven runs turn over 12-20 hours out |
 | Ignore automations repeating more often than | 60 min | Stops an every-5-minutes `time_pattern` from warning constantly |
+| Restricted time windows | empty | Times when a restart needs confirming, and one from an automation or script is blocked, e.g. `23:55-00:00, 9am-5pm`. See [Restricted time windows](#restricted-time-windows) |
 | Stay quiet when conditions can't pass | on | Skip automations that would fire and do nothing |
 | Also watch Scheduler schedules | on | Include scheduler-component schedules |
 | Open on tap | on | Tap an automation, script or schedule in the warning to go straight to it |
@@ -279,6 +307,7 @@ against `9999`.
 | `blocking_runs` | Same number as `running_count`. Every run in progress blocks, however long it has been going — kept as its own name because that is the question being asked |
 | `warn_window`, `lookahead` | Current options, read by the frontend module |
 | `open_on_tap`, `tap_answered`, `scheduler_path` | The tap settings, read by the frontend module. `tap_answered` is whether anyone has been asked yet |
+| `blocked`, `block_window` | Whether a restricted time window is active right now, and which one |
 | `automations_scanned` | How many automation entities were examined |
 | `trigger_kinds` | Count of each trigger kind recognised, e.g. `{"sun": 2, "time": 16}`. Tells "understood, not due" apart from "never recognised" |
 | `state_predictions` | How each predicted state change was worked out — the entity's own window, its integration's published moments, a boolean attribute, a running `for:` countdown, or a timer |
