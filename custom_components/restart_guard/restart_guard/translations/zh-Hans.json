@@ -1,0 +1,94 @@
+{
+  "title": "重启防护",
+  "config": {
+    "step": {
+      "user": {
+        "title": "重启防护",
+        "description": "当定时自动化即将运行时，在 Home Assistant 的重启对话框中向您发出警告。",
+        "data": {
+          "warn_window": "若自动化即将在此时段内运行则警告",
+          "lookahead": "最大向前检测范围",
+          "min_interval": "忽略重复频率高于此值的自动化",
+          "block_windows": "限制重启的时段",
+          "check_conditions": "条件不满足时保持安静",
+          "track_schedules": "同时监控 Scheduler 日程",
+          "open_on_tap": "点击条目即可打开",
+          "scheduler_path": "Scheduler 卡片所在的仪表板"
+        },
+        "data_description": {
+          "warn_window": "距离重启多近才算太近。",
+          "lookahead": "超出此范围的自动化不会被追踪。",
+          "min_interval": "阻止每5分钟触发一次的自动化持续发出警告。",
+          "block_windows": "在这些时段内，自动化和脚本发起的重启会被阻止，从界面重启则需要确认。支持 24 小时制或 12 小时制，例如 23:55-00:00, 9am-5pm。",
+          "check_conditions": "如果某个自动化触发后不会执行任何操作（因为条件不满足或没有匹配的 choose 分支），则不发出警告。关闭此选项将对所有计划运行都发出警告。",
+          "track_schedules": "包含来自 Scheduler 组件 (nielsfaber) 的日程。仅计算已启用的日程——禁用的日程仍会发布永远不会执行的触发时间。",
+          "open_on_tap": "在警告中点击自动化、脚本或日程即可将其打开。首次点击时会询问您是否需要此功能；在此关闭将完全停用。",
+          "scheduler_path": "仅用于日程。输入 Scheduler 卡片所在的仪表板路径，例如 /lovelace/scheduler。留空则改为打开实体对话框。"
+        }
+      }
+    },
+    "error": {
+      "invalid_block_windows": "时间范围无效。请使用 HH:MM-HH:MM 或 12 小时制（例如 23:55-00:00, 9am-5pm），且开始和结束时间不能相同。"
+    },
+    "abort": {
+      "already_configured": "重启防护已配置。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "重启防护选项",
+        "data": {
+          "warn_window": "若自动化即将在此时段内运行则警告",
+          "lookahead": "最大向前检测范围",
+          "min_interval": "忽略重复频率高于此值的自动化",
+          "block_windows": "限制重启的时段",
+          "check_conditions": "条件不满足时保持安静",
+          "track_schedules": "同时监控 Scheduler 日程",
+          "open_on_tap": "点击条目即可打开",
+          "scheduler_path": "Scheduler 卡片所在的仪表板"
+        },
+        "data_description": {
+          "warn_window": "距离重启多近才算太近。",
+          "lookahead": "超出此范围的自动化不会被追踪。",
+          "min_interval": "阻止每5分钟触发一次的自动化持续发出警告。",
+          "block_windows": "在这些时段内，自动化和脚本发起的重启会被阻止，从界面重启则需要确认。支持 24 小时制或 12 小时制，例如 23:55-00:00, 9am-5pm。",
+          "check_conditions": "如果某个自动化触发后不会执行任何操作（因为条件不满足或没有匹配的 choose 分支），则不发出警告。关闭此选项将对所有计划运行都发出警告。",
+          "track_schedules": "包含来自 Scheduler 组件 (nielsfaber) 的日程。仅计算已启用的日程——禁用的日程仍会发布永远不会执行的触发时间。",
+          "open_on_tap": "在警告中点击自动化、脚本或日程即可将其打开。首次点击时会询问您是否需要此功能；在此关闭将完全停用。",
+          "scheduler_path": "仅用于日程。输入 Scheduler 卡片所在的仪表板路径，例如 /lovelace/scheduler。留空则改为打开实体对话框。"
+        }
+      }
+    },
+    "error": {
+      "invalid_block_windows": "时间范围无效。请使用 HH:MM-HH:MM 或 12 小时制（例如 23:55-00:00, 9am-5pm），且开始和结束时间不能相同。"
+    }
+  },
+  "services": {
+    "set_open_on_tap": {
+      "name": "设置点击打开",
+      "description": "设置点击警告中的条目时是否将其打开。首次点击时的提示会使用此操作保存您的回答。",
+      "fields": {
+        "enabled": {
+          "name": "启用",
+          "description": "点击时是否打开对应的自动化、脚本或日程。"
+        }
+      }
+    },
+    "allow_override": {
+      "name": "允许临时重启",
+      "description": "在限制时段内临时允许重启或关机。",
+      "fields": {
+        "seconds": {
+          "name": "持续时间",
+          "description": "临时允许的有效秒数。"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "restart_blocked": {
+      "message": "重启防护已阻止 {action}：当前处于限制时段 {window}。"
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "title": "Restart Guard",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Restart Guard",
+        "description": "Avisa y protege el diálogo de reinicio de Home Assistant cuando una automatización está a punto de ejecutarse o durante franjas horarias restringidas.",
+        "data": {
+          "warn_window": "Avisar si una automatización se ejecuta en menos de",
+          "lookahead": "Analizar hacia adelante como máximo",
+          "min_interval": "Ignorar automatizaciones que se repiten cada menos de",
+          "block_windows": "Franjas horarias de bloqueo",
+          "check_conditions": "No avisar si las condiciones no se cumplen",
+          "track_schedules": "Vigilar también horarios de Scheduler",
+          "open_on_tap": "Abrir elemento al pulsar",
+          "scheduler_path": "Panel donde está tu tarjeta de Scheduler"
+        },
+        "data_description": {
+          "warn_window": "Margen de tiempo que se considera demasiado cercano para reiniciar.",
+          "lookahead": "Las automatizaciones más lejanas que este tiempo no se muestran.",
+          "min_interval": "Evita avisos constantes por automatizaciones que corren cada pocos minutos.",
+          "block_windows": "Franjas horarias (24h o 12h AM/PM) en las que se bloquean los reinicios desde automatizaciones y scripts y los reinicios desde la interfaz piden confirmación, ej. 23:55-00:00, 9am-5pm.",
+          "check_conditions": "Evita avisar sobre automatizaciones que se dispararán pero no harán nada porque sus condiciones son falsas.",
+          "track_schedules": "Incluye programaciones del componente Scheduler (nielsfaber). Solo cuenta los horarios activados.",
+          "open_on_tap": "Pulsa sobre una automatización, script u horario en el aviso para ir directamente a él.",
+          "scheduler_path": "Solo para horarios. Ruta del panel de Scheduler, por ejemplo /lovelace/scheduler. Déjalo vacío para abrir el diálogo de la entidad."
+        }
+      }
+    },
+    "error": {
+      "invalid_block_windows": "Franja horaria no válida. Usa HH:MM-HH:MM o 12h AM/PM (ej. 23:55-00:00, 9am-5pm) con horas de inicio y fin distintas."
+    },
+    "abort": {
+      "already_configured": "Restart Guard ya está configurado."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de Restart Guard",
+        "data": {
+          "warn_window": "Avisar si una automatización se ejecuta en menos de",
+          "lookahead": "Analizar hacia adelante como máximo",
+          "min_interval": "Ignorar automatizaciones que se repiten cada menos de",
+          "block_windows": "Franjas horarias de bloqueo",
+          "check_conditions": "No avisar si las condiciones no se cumplen",
+          "track_schedules": "Vigilar también horarios de Scheduler",
+          "open_on_tap": "Abrir elemento al pulsar",
+          "scheduler_path": "Panel donde está tu tarjeta de Scheduler"
+        },
+        "data_description": {
+          "warn_window": "Margen de tiempo que se considera demasiado cercano para reiniciar.",
+          "lookahead": "Las automatizaciones más lejanas que este tiempo no se muestran.",
+          "min_interval": "Evita avisos constantes por automatizaciones que corren cada pocos minutos.",
+          "block_windows": "Franjas horarias (24h o 12h AM/PM) en las que se bloquean los reinicios desde automatizaciones y scripts y los reinicios desde la interfaz piden confirmación, ej. 23:55-00:00, 9am-5pm.",
+          "check_conditions": "Evita avisar sobre automatizaciones que se dispararán pero no harán nada porque sus condiciones son falsas.",
+          "track_schedules": "Incluye programaciones del componente Scheduler (nielsfaber). Solo cuenta los horarios activados.",
+          "open_on_tap": "Pulsa sobre una automatización, script u horario en el aviso para ir directamente a él.",
+          "scheduler_path": "Solo para horarios. Ruta del panel de Scheduler, por ejemplo /lovelace/scheduler. Déjalo vacío para abrir el diálogo de la entidad."
+        }
+      }
+    },
+    "error": {
+      "invalid_block_windows": "Franja horaria no válida. Usa HH:MM-HH:MM o 12h AM/PM (ej. 23:55-00:00, 9am-5pm) con horas de inicio y fin distintas."
+    }
+  },
+  "services": {
+    "set_open_on_tap": {
+      "name": "Configurar apertura al pulsar",
+      "description": "Guarda si al pulsar una fila en el aviso de reinicio se debe abrir el elemento correspondiente.",
+      "fields": {
+        "enabled": {
+          "name": "Activado",
+          "description": "Indica si al pulsar se abre la automatización, script u horario."
+        }
+      }
+    },
+    "allow_override": {
+      "name": "Permitir anulación temporal de reinicio",
+      "description": "Permite temporalmente reiniciar o apagar el sistema durante una franja horaria restringida.",
+      "fields": {
+        "seconds": {
+          "name": "Duración",
+          "description": "Segundos durante los que permanece activa la excepción temporal."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "restart_blocked": {
+      "message": "Restart Guard ha bloqueado {action}: está activa la franja horaria restringida {window}."
+    }
+  }
+}
