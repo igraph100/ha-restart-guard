@@ -109,7 +109,7 @@
       error: attrs.error || null,
       // runs in progress right now: a restart cuts them off mid-way
       running: attrs.running || [],
-      // blocking time slot configured in options
+      // inside a restricted time window set in the options
       blocked: attrs.blocked === true,
       blockWindow: attrs.block_window || "",
       dueSoon:
@@ -129,8 +129,6 @@
       },
     };
   }
-
-
 
   function forceRefresh(entityId) {
     const hass = root() && root().hass;
@@ -881,9 +879,15 @@
     const call = (hass && hass.__rgCallService) || (hass && hass.callService);
     if (call) {
       Promise.resolve(
-        call("restart_guard", "allow_override", {
-          seconds: Math.max(5, Math.ceil(duration / 1000)),
-        })
+        // no error toast: it is admin-only, and a refusal here is not news -
+        // the restart itself will say so
+        call(
+          "restart_guard",
+          "allow_override",
+          { seconds: Math.max(5, Math.ceil(duration / 1000)) },
+          undefined,
+          false
+        )
       ).catch(() => {});
     }
   };
@@ -944,15 +948,13 @@
     if (dom === "homeassistant" && srv === "restart") return actions.restart;
     if (dom === "button" && srv === "press") {
       const entities = calledEntities(data, target).map((e) => e.toLowerCase());
+      // each asks about what it actually does: "restart anyway" on a button
+      // that switches the machine off is the wrong question
+      if (entities.includes("button.host_shutdown")) return actions.shutdown;
+      if (entities.includes("button.host_reboot")) return actions.reboot;
       if (
-        entities.some((e) =>
-          [
-            "button.homeassistant_restart",
-            "button.home_assistant_restart",
-            "button.host_reboot",
-            "button.host_shutdown",
-          ].includes(e)
-        )
+        entities.includes("button.homeassistant_restart") ||
+        entities.includes("button.home_assistant_restart")
       ) {
         return actions.restart;
       }
@@ -2212,5 +2214,5 @@
 
   attach();
   window.__restartGuardLoaded = true; // handy marker when debugging in DevTools
-  window.__restartGuardBuild = "0.1.0"; // which build the browser actually has
+  window.__restartGuardBuild = "0.1.2"; // which build the browser actually has
 })();
