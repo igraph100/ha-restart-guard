@@ -14,6 +14,7 @@ CONF_OPEN_ON_TAP = "open_on_tap"
 # every device - but hidden from the options form, which has the real toggle.
 CONF_TAP_ANSWERED = "tap_answered"
 CONF_SCHEDULER_PATH = "scheduler_path"
+CONF_BLOCK_WINDOWS = "block_windows"
 
 # evaluate conditions to stay quiet about automations that would do nothing
 DEFAULT_CHECK_CONDITIONS = True
@@ -26,15 +27,18 @@ DEFAULT_TAP_ANSWERED = False
 # and its UI is a card the user places on a dashboard we cannot discover. Empty
 # means "no idea", and those rows open the entity's more-info dialog instead.
 DEFAULT_SCHEDULER_PATH = ""
+DEFAULT_BLOCK_WINDOWS = ""
 
 # Options that only change what the banner does, not what it computes. Changing
 # one must not reload the config entry: a reload takes the sensor away for a
 # moment, and the moment in question is while somebody has the restart dialog
 # open. The sensor reads its options live, so a state write is enough.
-DISPLAY_OPTIONS = (CONF_OPEN_ON_TAP, CONF_TAP_ANSWERED, CONF_SCHEDULER_PATH)
+DISPLAY_OPTIONS = (CONF_OPEN_ON_TAP, CONF_TAP_ANSWERED, CONF_SCHEDULER_PATH, CONF_BLOCK_WINDOWS)
 
 # sets open_on_tap from the banner's own yes/no prompt
 SERVICE_SET_OPEN_ON_TAP = "set_open_on_tap"
+SERVICE_ALLOW_OVERRIDE = "allow_override"
+OVERRIDE_UNTIL_KEY = f"{DOMAIN}_override_until"
 
 # told to the sensor when a display option changes, so the new value reaches
 # the banner in a second rather than at the next 30-second poll

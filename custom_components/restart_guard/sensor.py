@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 
 from .calc import (
     AutomationInfo,
+    active_block_window,
     key_match as _key_match,
     next_change_from_attributes,
     as_boolean,
@@ -35,9 +36,11 @@ from .calc import (
     window_from_attributes,
     weekdays_from_conditions,
 )
+
 from .conditions import ConditionEvaluator
 from .schedules import collect as collect_schedules
 from .const import (
+    CONF_BLOCK_WINDOWS,
     CONF_CHECK_CONDITIONS,
     CONF_LOOKAHEAD,
     CONF_MIN_INTERVAL,
@@ -47,6 +50,7 @@ from .const import (
     CONF_TRACK_SCHEDULES,
     CONF_WARN_WINDOW,
     CONDITION_HORIZON,
+    DEFAULT_BLOCK_WINDOWS,
     DEFAULT_CHECK_CONDITIONS,
     DEFAULT_LOOKAHEAD,
     DEFAULT_MIN_INTERVAL,
@@ -276,6 +280,7 @@ class RestartGuardSensor(SensorEntity):
         }
     )
 
+        
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         self.hass = hass
         self._entry = entry
@@ -334,13 +339,20 @@ class RestartGuardSensor(SensorEntity):
     def native_value(self) -> float:
         return self._value
 
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        active_block = active_block_window(
+            self._options.get(CONF_BLOCK_WINDOWS, DEFAULT_BLOCK_WINDOWS),
+            dt_util.now(),
+        )
         return {
             # marker so the frontend module can find this entity even if renamed
             "restart_guard": True,
             # so "did my copy actually land?" is answerable at a glance
             "version": VERSION,
+            "blocked": active_block is not None,
+            "block_window": active_block,
             "items": self._items,
             "count": self._total,
             "next_at": self._items[0]["at"] if self._items else None,
@@ -394,6 +406,7 @@ class RestartGuardSensor(SensorEntity):
             "schedule_conditions": self._schedule_source,
             "error": self._error,
         }
+
 
     async def async_update(self) -> None:
         """Recalculate. Runs in the event loop, so keep it cheap."""

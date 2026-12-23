@@ -5,3 +5,13 @@ set_open_on_tap:
       example: true
       selector:
         boolean:
+
+allow_override:
+  fields:
+    seconds:
+      required: false
+      example: 15
+      selector:
+        number:
+          min: 5
+          max: 60
